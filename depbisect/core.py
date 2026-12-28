@@ -136,11 +136,26 @@ class SearchDeadline:
 
 def isolate(changes: tuple[Change, ...], probe: Callable, budget: int = 64, *, repeats: int = 1,
             deadline: SearchDeadline | None = None, find_disjoint: bool = False) -> Result:
-    """Find locally 1-minimal failing subsets under one shared search allowance."""
+    """Find locally 1-minimal failing subsets under one shared search allowance.
+
+    Changes must use valid distribution names, be unique after normalization,
+    and differ in their before/after values. Invalid input is rejected before
+    the oracle is called.
+    """
     if type(budget) is not int or budget < 2:
         raise ValueError("budget must be an integer >= 2")
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be a positive integer")
+    names = set()
+    for change in changes:
+        if not isinstance(change.name, str) or not DIST_NAME.fullmatch(change.name):
+            raise ValueError("invalid distribution name in changes")
+        name = canonical(change.name)
+        if name in names:
+            raise ValueError(f"duplicate package change: {name}")
+        if change.before == change.after:
+            raise ValueError(f"no-op package change: {name}")
+        names.add(name)
     cache = {}
     trials = []
     def evaluate(candidate):

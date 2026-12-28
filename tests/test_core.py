@@ -96,6 +96,40 @@ class Core(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "budget"):
                     isolate(self.changes, probe, budget=budget)
 
+    def test_invalid_changes_rejected_before_probing(self):
+        def probe(changes):
+            self.fail("invalid changes must not execute any probes")
+
+        cases = (
+            ((Change("a", "1", "1"),), "no-op"),
+            ((Change("a", None, None),), "no-op"),
+            ((Change("a", "1", "2"), Change("a", "2", "3")), "duplicate"),
+            ((Change("Foo_bar", "1", "2"), Change("foo.bar", "1", "3")), "duplicate"),
+            ((Change("-bad", "1", "2"),), "invalid.*name"),
+            ((Change("", "1", "2"),), "invalid.*name"),
+            ((Change(None, "1", "2"),), "invalid.*name"),
+            ((Change("a", "1", "2"), Change("bad name", "1", "2")), "invalid.*name"),
+        )
+        for changes, message in cases:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, message):
+                    isolate(changes, probe)
+
+    def test_diff_generated_changes_preserve_oracle_behavior(self):
+        good = {"removed": "1", "updated": "1.0", "unchanged": "1"}
+        bad = {"added": "2", "updated": "1.0.0", "unchanged": "1"}
+        changes = diff(good, bad)
+        calls = []
+        def probe(candidate):
+            calls.append(candidate)
+            return (Outcome.FAIL if "added" in apply(good, candidate) else Outcome.PASS, "fixture")
+
+        result = isolate(changes, probe)
+        self.assertEqual(calls[:2], [(), changes])
+        self.assertEqual(result.status, "FOUND")
+        self.assertEqual(result.changes, (Change("added", None, "2"),))
+        self.assertTrue(result.one_minimal)
+
     def test_integer_budget_preserves_complete_repeat_groups(self):
         for budget, repeats, expected_calls in ((2, 1, 2), (4, 2, 4), (5, 2, 4)):
             with self.subTest(budget=budget, repeats=repeats):
